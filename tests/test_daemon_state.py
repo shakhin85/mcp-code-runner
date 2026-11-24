@@ -8,6 +8,8 @@ must also NOT tear the shared state down.
 
 import asyncio
 
+import pytest
+
 from code_runner import server as server_mod
 
 
@@ -51,3 +53,16 @@ def test_stdio_lifespan_owns_state_per_process(monkeypatch):
 
 async def _noop():
     return None
+
+
+def test_unknown_transport_exits_with_allowed_values(monkeypatch):
+    """Опечатка в CODE_RUNNER_TRANSPORT — понятная ошибка, mcp.run не зовётся (SHA-1091)."""
+    calls = []
+    monkeypatch.setenv("CODE_RUNNER_TRANSPORT", "streamable_http")
+    monkeypatch.setattr(server_mod.mcp, "run", lambda **kw: calls.append(kw))
+    with pytest.raises(SystemExit) as exc:
+        server_mod.main()
+    msg = str(exc.value)
+    assert "streamable_http" in msg
+    assert "stdio, sse, streamable-http" in msg
+    assert calls == []

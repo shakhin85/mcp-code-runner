@@ -752,6 +752,10 @@ async def debug_roots(ctx: Context) -> str:
         return f"list_roots failed: {type(e).__name__}: {e}"
 
 
+# Значения transport, которые принимает FastMCP.run.
+_TRANSPORTS = ("stdio", "sse", "streamable-http")
+
+
 def main():
     if sys.platform == "win32":
         sys.stdout.reconfigure(encoding="utf-8")
@@ -761,6 +765,11 @@ def main():
     # FASTMCP_HOST/FASTMCP_PORT; конструктор FastMCP перекрывает env-Settings
     # своими дефолтами (host=127.0.0.1, port=8000), поэтому выставляем явно.
     transport = os.environ.get("CODE_RUNNER_TRANSPORT", "stdio")
+    if transport not in _TRANSPORTS:
+        raise SystemExit(
+            f"неизвестный CODE_RUNNER_TRANSPORT={transport!r}, "
+            f"допустимо: {', '.join(_TRANSPORTS)}"
+        )
     if host := os.environ.get("FASTMCP_HOST"):
         mcp.settings.host = host
     if port := os.environ.get("FASTMCP_PORT"):
