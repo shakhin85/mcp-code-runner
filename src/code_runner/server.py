@@ -48,6 +48,7 @@ from .skills import (
     stage_skills,
     write_skill_files,
 )
+from .usage_skills import serve_usage_skills
 from .workspace import WorkspaceError
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)
@@ -133,6 +134,7 @@ async def lifespan(server: FastMCP):
 
 
 mcp = FastMCP("code-runner", lifespan=lifespan)
+serve_usage_skills(mcp, ("code-runner", "memory"))
 # SHA-129: ответ на отменённый (TaskStop) запрос рвал канал клиента.
 drop_cancelled_responses(mcp._mcp_server)
 
