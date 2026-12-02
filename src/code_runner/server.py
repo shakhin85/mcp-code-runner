@@ -17,7 +17,6 @@ import math
 import os
 import re
 import sys
-import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -26,10 +25,11 @@ from urllib.parse import unquote, urlparse
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.exceptions import MCPError
 from mcp.types import Tool
 
-from .client_identity import announced_project_dir, client_key
+from .client_identity import announced_project_dir, client_key, handshake_session
 from .client_pool import MCPClientPool
 from .config_reader import load_server_configs, server_name_to_py
 from .executor import CodeExecutor
@@ -157,25 +157,27 @@ def _tool_with_readable_errors(tool):
 
 AUTO_SESSION_PREFIX = "auto-"
 
-_roots_by_client: dict[str, Path | None] = {}
+_roots_by_handshake: dict[str, Path | None] = {}
 
 
-def _effective_session_id(ctx: Context, session_id: str | None) -> str:
-    """Passed id, else `auto-<hash>`, stable per client (caller_of -> "auto")."""
+def _effective_session_id(ctx: Context, session_id: str | None) -> str | None:
+    """Passed id, else `auto-<hash>` per client (caller_of -> "auto"), None for an unknown one."""
     if session_id:
         if session_id.startswith(AUTO_SESSION_PREFIX):
             raise WorkspaceError(f"префикс {AUTO_SESSION_PREFIX} зарезервирован за сервером")
         return session_id
-    identity = client_key(ctx) or uuid.uuid4().hex
+    identity = client_key(ctx)
+    if identity is None:
+        return None
     return f"{AUTO_SESSION_PREFIX}{hashlib.sha256(identity.encode()).hexdigest()[:32]}"
 
 
 async def _resolve_project_dir(ctx: Context) -> "Path | None":
     if announced := announced_project_dir(ctx):
         return announced
-    client = client_key(ctx)
-    if client in _roots_by_client:
-        return _roots_by_client[client]
+    handshake = handshake_session(ctx)
+    if handshake in _roots_by_handshake:
+        return _roots_by_handshake[handshake]
     project_dir: Path | None = None
     try:
         result = await asyncio.wait_for(ctx.session.list_roots(), timeout=ROOTS_TIMEOUT)
@@ -193,8 +195,8 @@ async def _resolve_project_dir(ctx: Context) -> "Path | None":
         )
     except Exception as e:
         logger.debug(f"list_roots unavailable: {e}")
-    if client is not None:
-        _roots_by_client[client] = project_dir
+    if handshake is not None:
+        _roots_by_handshake[handshake] = project_dir
     return project_dir
 
 
@@ -767,6 +769,7 @@ async def debug_roots(ctx: Context) -> str:
 
 
 # Значения transport, которые принимает MCPServer.run.
+LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
 _TRANSPORTS = ("stdio", "sse", "streamable-http")
 
 
@@ -784,7 +787,13 @@ def main():
     if transport == "stdio":
         mcp.run()
         return
-    address: dict[str, Any] = {}
+    address: dict[str, Any] = {
+        "transport_security": TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=[f"{name}:*" for name in LOOPBACK_NAMES],
+            allowed_origins=[f"http://{name}:*" for name in LOOPBACK_NAMES],
+        )
+    }
     if host := os.environ.get("FASTMCP_HOST"):
         address["host"] = host
     if port := os.environ.get("FASTMCP_PORT"):
