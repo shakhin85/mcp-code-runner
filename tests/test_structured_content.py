@@ -19,8 +19,8 @@ class _Content:
 class _Result:
     def __init__(self, text, structured=None):
         self.content = [_Content(text)]
-        self.isError = False
-        self.structuredContent = structured
+        self.is_error = False
+        self.structured_content = structured
 
 
 class _Session:

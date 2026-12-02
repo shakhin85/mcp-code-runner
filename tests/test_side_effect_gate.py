@@ -22,7 +22,7 @@ class _Content:
 
 
 class _Result:
-    isError = False
+    is_error = False
 
     def __init__(self):
         self.content = [_Content("ok")]

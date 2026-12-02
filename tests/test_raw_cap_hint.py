@@ -20,7 +20,7 @@ class _Text:
 class _Result:
     def __init__(self, text):
         self.content = [_Text(text)]
-        self.isError = False
+        self.is_error = False
 
 
 class _Session:

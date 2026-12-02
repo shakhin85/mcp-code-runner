@@ -13,6 +13,7 @@ class _FakeText:
 class _FakeResult:
     def __init__(self, text):
         self.content = [_FakeText(text)]
+        self.is_error = False
 
 
 class _FakeSession:

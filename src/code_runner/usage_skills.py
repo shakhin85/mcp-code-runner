@@ -1,23 +1,18 @@
 import hashlib
 import json
+from collections.abc import Sequence
 from functools import cached_property
 from importlib.resources import files
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.resources import TextResource
-from mcp.shared.message import SessionMessage
-from mcp.types import (
-    INVALID_PARAMS,
-    ErrorData,
-    JSONRPCError,
-    JSONRPCMessage,
-    JSONRPCRequest,
-    JSONRPCResponse,
-    ServerCapabilities,
-)
+from mcp.server.extension import Extension, MethodBinding, ResourceBinding
+from mcp.server.mcpserver.resources import TextResource
+from mcp.shared.exceptions import MCPError
+from mcp.types import INVALID_PARAMS, RequestParams
 
-SKILLS_EXTENSION = "io.modelcontextprotocol/skills"
+
+class GetSkillParams(RequestParams):
+    uri: str
 
 
 class UsageSkill:
@@ -47,70 +42,35 @@ class UsageSkill:
         }
 
 
-class _SkillRequestReader:
-    def __init__(self, incoming, outgoing, skills: dict[str, UsageSkill]):
-        self._incoming = incoming
-        self._outgoing = outgoing
-        self._skills = skills
+class UsageSkills(Extension):
+    identifier = "io.modelcontextprotocol/skills"
 
-    async def __aenter__(self):
-        await self._incoming.__aenter__()
-        return self
+    def __init__(self, names: Sequence[str]):
+        self._skills = {skill.uri: skill for skill in map(UsageSkill, names)}
 
-    async def __aexit__(self, *exc_info):
-        return await self._incoming.__aexit__(*exc_info)
-
-    def __aiter__(self):
-        return self
-
-    async def __anext__(self):
-        while True:
-            message = await self._incoming.__anext__()
-            reply = self._reply(getattr(getattr(message, "message", None), "root", None))
-            if reply is None:
-                return message
-            await self._outgoing.send(SessionMessage(message=JSONRPCMessage(reply)))
-
-    def __getattr__(self, name):
-        return getattr(self._incoming, name)
-
-    def _reply(self, request) -> JSONRPCResponse | JSONRPCError | None:
-        if not isinstance(request, JSONRPCRequest):
-            return None
-        if request.method == "skills/list":
-            result = {"skills": [skill.descriptor for skill in self._skills.values()]}
-        elif request.method == "skills/get":
-            uri = (request.params or {}).get("uri")
-            if uri not in self._skills:
-                error = ErrorData(code=INVALID_PARAMS, message=f"unknown skill: {uri}")
-                return JSONRPCError(jsonrpc="2.0", id=request.id, error=error)
-            result = {"skill": self._skills[uri].descriptor}
-        else:
-            return None
-        return JSONRPCResponse(jsonrpc="2.0", id=request.id, result=result)
-
-
-def serve_usage_skills(mcp: FastMCP, names: tuple[str, ...]) -> None:
-    skills = {skill.uri: skill for skill in map(UsageSkill, names)}
-    for skill in skills.values():
-        mcp.add_resource(
-            TextResource(
-                uri=skill.uri,
-                name=skill.descriptor["frontmatter"]["name"],
-                mime_type="text/markdown",
-                text=skill.markdown,
+    def resources(self) -> Sequence[ResourceBinding]:
+        return [
+            ResourceBinding(
+                TextResource(
+                    uri=skill.uri,
+                    name=skill.descriptor["frontmatter"]["name"],
+                    mime_type="text/markdown",
+                    text=skill.markdown,
+                )
             )
-        )
-    server = mcp._mcp_server
-    run, get_capabilities = server.run, server.get_capabilities
+            for skill in self._skills.values()
+        ]
 
-    def capabilities_with_skills(*args, **kwargs) -> ServerCapabilities:
-        declared = get_capabilities(*args, **kwargs).model_dump(exclude_none=True)
-        return ServerCapabilities(**declared, extensions={SKILLS_EXTENSION: {}})
+    def methods(self) -> Sequence[MethodBinding]:
+        return [
+            MethodBinding("skills/list", RequestParams, self._list),
+            MethodBinding("skills/get", GetSkillParams, self._get),
+        ]
 
-    async def run_with_skills(read_stream, write_stream, *args, **kwargs):
-        reader = _SkillRequestReader(read_stream, write_stream, skills)
-        return await run(reader, write_stream, *args, **kwargs)
+    async def _list(self, ctx: Any, params: RequestParams) -> dict[str, Any]:
+        return {"skills": [skill.descriptor for skill in self._skills.values()]}
 
-    server.get_capabilities = capabilities_with_skills  # type: ignore[method-assign]
-    server.run = run_with_skills  # type: ignore[method-assign]
+    async def _get(self, ctx: Any, params: GetSkillParams) -> dict[str, Any]:
+        if params.uri not in self._skills:
+            raise MCPError(INVALID_PARAMS, f"unknown skill: {params.uri}")
+        return {"skill": self._skills[params.uri].descriptor}

@@ -90,9 +90,9 @@ def tool_to_stub(server_py_name: str, tool: Tool) -> str:
     props: dict = {}
     required: list[str] = []
 
-    if tool.inputSchema:
-        props = tool.inputSchema.get("properties", {})
-        required = tool.inputSchema.get("required", [])
+    if tool.input_schema:
+        props = tool.input_schema.get("properties", {})
+        required = tool.input_schema.get("required", [])
 
     sig_parts = []
     doc_lines = []
@@ -111,7 +111,7 @@ def tool_to_stub(server_py_name: str, tool: Tool) -> str:
     if doc_lines:
         lines.append("# Args:")
         lines.extend(doc_lines)
-    returns = _returns_line(tool.outputSchema)
+    returns = _returns_line(tool.output_schema)
     if not returns:
         observed = lookup(server_py_name, tool.name)
         returns = f"# Returns (observed): {observed}" if observed else None

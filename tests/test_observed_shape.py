@@ -18,8 +18,8 @@ class _Content:
 
 
 class _Result:
-    isError = False
-    structuredContent = None
+    is_error = False
+    structured_content = None
 
     def __init__(self, text):
         self.content = [_Content(text)]

@@ -25,7 +25,7 @@ class _Content:
 class _Result:
     def __init__(self, text, is_error=False):
         self.content = [_Content(text)]
-        self.isError = is_error
+        self.is_error = is_error
 
 
 class _Session:

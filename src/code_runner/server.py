@@ -9,6 +9,8 @@ Exposes three tools to Claude:
 
 import ast
 import asyncio
+import functools
+import hashlib
 import json
 import logging
 import math
@@ -21,15 +23,16 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import unquote, urlparse
-from weakref import WeakKeyDictionary
 
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.shared.exceptions import MCPError
 from mcp.types import Tool
 
+from .client_identity import announced_project_dir, client_key
 from .client_pool import MCPClientPool
 from .config_reader import load_server_configs, server_name_to_py
 from .executor import CodeExecutor
-from .late_response import drop_cancelled_responses
 from .metrics import (
     SERVERS_WINDOW_DAYS,
     SKILL_TRIM_WINDOW_DAYS,
@@ -48,7 +51,7 @@ from .skills import (
     stage_skills,
     write_skill_files,
 )
-from .usage_skills import serve_usage_skills
+from .usage_skills import UsageSkills
 from .workspace import WorkspaceError
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)
@@ -88,7 +91,7 @@ def _build_state(pool: MCPClientPool, project_pools) -> dict[str, Any]:
     }
 
 
-# Daemon mode: FastMCP enters `lifespan` once per MCP session, not once per
+# Daemon mode: mcp 1.x entered `lifespan` once per MCP session, not once per
 # process. Building the pools there spawned a full copy of every global server
 # per session (TasksMax exhaustion, zero evictions — each session had its own
 # registry). State is built once, the global pool hosted in a session-independent
@@ -115,7 +118,7 @@ async def _daemon_state_singleton() -> dict[str, Any]:
 
 
 @asynccontextmanager
-async def lifespan(server: FastMCP):
+async def lifespan(server: MCPServer):
     if os.environ.get("CODE_RUNNER_TRANSPORT") == "streamable-http":
         yield await _daemon_state_singleton()
         return
@@ -133,38 +136,46 @@ async def lifespan(server: FastMCP):
         await pool.shutdown()
 
 
-mcp = FastMCP("code-runner", lifespan=lifespan)
-serve_usage_skills(mcp, ("code-runner", "memory"))
-# SHA-129: ответ на отменённый (TaskStop) запрос рвал канал клиента.
-drop_cancelled_responses(mcp._mcp_server)
+mcp = MCPServer(
+    "code-runner", lifespan=lifespan, extensions=[UsageSkills(("code-runner", "memory"))]
+)
 
-# client session -> resolved project dir (or None if roots недоступны).
-# Roots запрашиваются у клиента один раз на MCP-сессию.
-_session_roots: "WeakKeyDictionary[Any, Path | None]" = WeakKeyDictionary()
+
+def _tool_with_readable_errors(tool):
+    @functools.wraps(tool)
+    async def call(*args, **kwargs):
+        try:
+            return await tool(*args, **kwargs)
+        except (MCPError, ToolError):
+            raise
+        except Exception as error:
+            raise ToolError(f"{type(error).__name__}: {error}") from error
+
+    mcp.tool()(call)
+    return tool
 
 
 AUTO_SESSION_PREFIX = "auto-"
 
-# client session -> auto-generated session_id for calls that pass none.
-_auto_session_ids: "WeakKeyDictionary[Any, str]" = WeakKeyDictionary()
+_roots_by_client: dict[str, Path | None] = {}
 
 
 def _effective_session_id(ctx: Context, session_id: str | None) -> str:
-    """Passed id, else a stable `auto-<hash>` per MCP session (caller_of -> "auto")."""
+    """Passed id, else `auto-<hash>`, stable per client (caller_of -> "auto")."""
     if session_id:
         if session_id.startswith(AUTO_SESSION_PREFIX):
             raise WorkspaceError(f"префикс {AUTO_SESSION_PREFIX} зарезервирован за сервером")
         return session_id
-    session = ctx.session
-    if session not in _auto_session_ids:
-        _auto_session_ids[session] = f"{AUTO_SESSION_PREFIX}{uuid.uuid4().hex}"[:64]
-    return _auto_session_ids[session]
+    identity = client_key(ctx) or uuid.uuid4().hex
+    return f"{AUTO_SESSION_PREFIX}{hashlib.sha256(identity.encode()).hexdigest()[:32]}"
 
 
 async def _resolve_project_dir(ctx: Context) -> "Path | None":
-    session = ctx.session
-    if session in _session_roots:
-        return _session_roots[session]
+    if announced := announced_project_dir(ctx):
+        return announced
+    client = client_key(ctx)
+    if client in _roots_by_client:
+        return _roots_by_client[client]
     project_dir: Path | None = None
     try:
         result = await asyncio.wait_for(ctx.session.list_roots(), timeout=ROOTS_TIMEOUT)
@@ -182,7 +193,8 @@ async def _resolve_project_dir(ctx: Context) -> "Path | None":
         )
     except Exception as e:
         logger.debug(f"list_roots unavailable: {e}")
-    _session_roots[session] = project_dir
+    if client is not None:
+        _roots_by_client[client] = project_dir
     return project_dir
 
 
@@ -254,7 +266,7 @@ def _tokens(text: str) -> list[str]:
 
 def _tool_text(tool: Tool) -> list[str]:
     """Tokens of the description and parameters — the prose field of a tool."""
-    props = (tool.inputSchema or {}).get("properties") or {}
+    props = (tool.input_schema or {}).get("properties") or {}
     params = " ".join(
         f"{key} {spec.get('description', '')}"
         for key, spec in props.items()
@@ -441,7 +453,7 @@ async def _merged_views(
     return py_name_map, tools_by_server
 
 
-@mcp.tool()
+@_tool_with_readable_errors
 async def list_available_tools(ctx: Context) -> str:
     """
     List all connected MCP servers with tool counts.
@@ -468,7 +480,7 @@ async def list_available_tools(ctx: Context) -> str:
     return overview
 
 
-@mcp.tool()
+@_tool_with_readable_errors
 async def search_tools(
     query: str,
     ctx: Context,
@@ -499,7 +511,7 @@ async def search_tools(
     )
 
 
-@mcp.tool()
+@_tool_with_readable_errors
 async def execute_code(
     code: str,
     ctx: Context,
@@ -604,7 +616,7 @@ async def execute_code(
     return "\n".join(lines) if lines else "(no output)"
 
 
-@mcp.tool()
+@_tool_with_readable_errors
 async def get_metrics(
     ctx: Context,
     since: str | None = None,
@@ -691,7 +703,7 @@ async def get_metrics(
     return json.dumps(events, ensure_ascii=False, default=str, indent=2)
 
 
-@mcp.tool()
+@_tool_with_readable_errors
 async def save_skill(
     name: str, code: str, description: str, ctx: Context, example: str | None = None,
 ) -> str:
@@ -744,7 +756,7 @@ async def save_skill(
     return saved
 
 
-@mcp.tool()
+@_tool_with_readable_errors
 async def debug_roots(ctx: Context) -> str:
     """TEMP: report MCP roots the client exposes (per-session project dir probe)."""
     try:
@@ -754,7 +766,7 @@ async def debug_roots(ctx: Context) -> str:
         return f"list_roots failed: {type(e).__name__}: {e}"
 
 
-# Значения transport, которые принимает FastMCP.run.
+# Значения transport, которые принимает MCPServer.run.
 _TRANSPORTS = ("stdio", "sse", "streamable-http")
 
 
@@ -763,20 +775,21 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stdin.reconfigure(encoding="utf-8")
 
-    # CODE_RUNNER_TRANSPORT=streamable-http поднимает HTTP-демон на
-    # FASTMCP_HOST/FASTMCP_PORT; конструктор FastMCP перекрывает env-Settings
-    # своими дефолтами (host=127.0.0.1, port=8000), поэтому выставляем явно.
     transport = os.environ.get("CODE_RUNNER_TRANSPORT", "stdio")
     if transport not in _TRANSPORTS:
         raise SystemExit(
             f"неизвестный CODE_RUNNER_TRANSPORT={transport!r}, "
             f"допустимо: {', '.join(_TRANSPORTS)}"
         )
+    if transport == "stdio":
+        mcp.run()
+        return
+    address: dict[str, Any] = {}
     if host := os.environ.get("FASTMCP_HOST"):
-        mcp.settings.host = host
+        address["host"] = host
     if port := os.environ.get("FASTMCP_PORT"):
-        mcp.settings.port = int(port)
-    mcp.run(transport=transport)
+        address["port"] = int(port)
+    mcp.run(transport=transport, **address)
 
 
 if __name__ == "__main__":
