@@ -1606,7 +1606,7 @@ class _McpProxy:
 
 def _tool_params(tool: Any) -> list[str]:
     """Keyword parameters of an MCP tool, read from its JSON input schema."""
-    schema = getattr(tool, "inputSchema", None) or {}
+    schema = getattr(tool, "input_schema", None) or {}
     return list(schema.get("properties") or {})
 
 
@@ -1694,7 +1694,7 @@ class _ToolNamespace(_McpProxy):
         replacements = self._replacements
         taint = self._taint
         skill_side = self._skill_side
-        out_schema = getattr(self._tools.get(tool_name), "outputSchema", None)
+        out_schema = getattr(self._tools.get(tool_name), "output_schema", None)
         wrap_result = bool(isinstance(out_schema, dict) and out_schema.get("x-fastmcp-wrap-result"))
 
         params = _tool_params(self._tools.get(tool_name))
@@ -1797,8 +1797,8 @@ class _ToolNamespace(_McpProxy):
                 combined = "\n".join(texts)
                 if taint is not None:
                     taint.record(server, combined)
-                structured = getattr(result, "structuredContent", None)
-                if structured is not None and not getattr(result, "isError", False):
+                structured = getattr(result, "structured_content", None)
+                if structured is not None and not result.is_error:
                     # MCP 2025-06-18: typed result wins over the text copy.
                     combined = json.dumps(structured, ensure_ascii=False, default=repr)
                     # Taint sees both forms user code can get: the raw leaves
@@ -1811,8 +1811,8 @@ class _ToolNamespace(_McpProxy):
                 # A tool reporting an error (MCP isError=True) carries the
                 # failure detail in `content`. Surface it as an exception so
                 # user code can try/except and the model can't mistake an error
-                # for data. getattr keeps older/mock results (no isError) working.
-                if getattr(result, "isError", False):
+                # for data.
+                if result.is_error:
                     detail = combined.strip() or "(no error detail returned)"
                     if len(detail) > MAX_ERROR_DETAIL:
                         detail = detail[:MAX_ERROR_DETAIL] + " …[truncated]"
@@ -1836,7 +1836,7 @@ class _ToolNamespace(_McpProxy):
                         f"kept first {raw_cap}. Returned as a TRUNCATED STRING (not parsed into "
                         "objects) — narrow columns, aggregate, or add LIMIT, then re-run.]"
                     )
-                if structured is not None and not getattr(result, "isError", False):
+                if structured is not None and not result.is_error:
                     value = structured
                     if wrap_result and isinstance(value, dict) and "result" in value:
                         value = value["result"]

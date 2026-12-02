@@ -19,7 +19,8 @@ class _Tool:
     def __init__(self, name, params):
         self.name = name
         self.description = ""
-        self.inputSchema = {"type": "object", "properties": {p: {"type": "string"} for p in params}}
+        properties = {p: {"type": "string"} for p in params}
+        self.input_schema = {"type": "object", "properties": properties}
 
 
 class _Pool:

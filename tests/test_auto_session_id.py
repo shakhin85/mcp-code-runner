@@ -1,7 +1,8 @@
-"""execute_code without session_id gets a stable per-MCP-session `auto-<hash>` id."""
+"""execute_code without session_id gets a stable per-client `auto-<hash>` id."""
 
 import asyncio
 import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,22 +12,27 @@ from code_runner.metrics import caller_of
 from code_runner.workspace import _SESSION_ID_RE, WorkspaceError, WorkspaceManager
 
 
-class _Session:
-    pass
-
-
 class _Ctx:
-    def __init__(self):
-        self.session = _Session()
+    def __init__(self, **headers):
+        named = {name.replace("_", "-"): value for name, value in headers.items()}
+        self.request_context = SimpleNamespace(request=SimpleNamespace(headers=named))
 
 
-def test_same_session_same_id_different_sessions_differ():
-    a, b = _Ctx(), _Ctx()
+@pytest.mark.parametrize("header", ["x_client_process", "mcp_session_id"])
+def test_same_client_same_id_different_clients_differ(header):
+    a, b = _Ctx(**{header: "1"}), _Ctx(**{header: "2"})
     first = server_mod._effective_session_id(a, None)
     assert server_mod._effective_session_id(a, None) == first
     assert server_mod._effective_session_id(b, None) != first
     assert re.fullmatch(_SESSION_ID_RE.pattern, first)
     assert caller_of(first) == "auto"
+
+
+def test_client_without_identity_never_shares_a_workspace():
+    ctx = _Ctx()
+    assert server_mod._effective_session_id(ctx, None) != server_mod._effective_session_id(
+        ctx, None
+    )
 
 
 def test_explicit_session_id_wins():

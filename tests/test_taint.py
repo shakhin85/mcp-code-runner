@@ -24,7 +24,7 @@ class _Content:
 
 
 class _Result:
-    isError = False
+    is_error = False
 
     def __init__(self, text):
         self.content = [_Content(text)]

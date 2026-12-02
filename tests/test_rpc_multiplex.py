@@ -19,7 +19,7 @@ class _Content:
 
 class _Result:
     def __init__(self, text, is_error=False):
-        self.isError = is_error
+        self.is_error = is_error
         self.content = [_Content(text)]
 
 

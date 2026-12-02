@@ -63,7 +63,7 @@ def test_detail_levels_grow_monotonically():
 
 def test_tool_schema_exposes_detail_enum():
     tools = asyncio.run(mcp.list_tools())
-    schema = next(t for t in tools if t.name == "search_tools").inputSchema
+    schema = next(t for t in tools if t.name == "search_tools").input_schema
     assert schema["properties"]["detail"]["enum"] == ["name", "desc", "full"]
 
 

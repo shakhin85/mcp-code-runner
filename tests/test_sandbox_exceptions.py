@@ -19,7 +19,7 @@ class _Content:
 
 
 class _Result:
-    isError = False
+    is_error = False
     content = [_Content()]
 
 

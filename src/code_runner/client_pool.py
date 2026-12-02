@@ -10,23 +10,16 @@ from contextlib import AsyncExitStack
 
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared._httpx_utils import create_mcp_http_client
 from mcp.types import Tool
 
 from .config_reader import ServerConfig, load_server_configs, server_name_to_py
-from .late_response import late_response_logger
 
 logger = logging.getLogger(__name__)
 
 CONNECTION_TIMEOUT = 30  # seconds per server
 SHUTDOWN_TIMEOUT = 15  # seconds to wait for one server host to close
-
-
-def _new_session(read, write, server_name: str) -> ClientSession:
-    """Единственная точка создания downstream-сессии (stdio и http).
-
-    Per-call таймаут бросает вызов, а downstream отвечает позже — такой ответ
-    уходит в журнал warn, сессия остаётся рабочей."""
-    return ClientSession(read, write, message_handler=late_response_logger(server_name))
 
 
 class _ServerHost:
@@ -194,7 +187,7 @@ class MCPClientPool:
                 env=merged_env,
             )
             read, write = await stack.enter_async_context(stdio_client(params))
-            session = await stack.enter_async_context(_new_session(read, write, cfg.name))
+            session = await stack.enter_async_context(ClientSession(read, write))
             await session.initialize()
             result = await session.list_tools()
             return session, result.tools
@@ -203,20 +196,13 @@ class MCPClientPool:
 
     def _http_opener(self, cfg: ServerConfig):
         async def open_(stack: AsyncExitStack):
-            try:
-                from mcp.client.streamable_http import streamablehttp_client
-
-                read, write, _ = await stack.enter_async_context(
-                    streamablehttp_client(cfg.url, headers=cfg.env or {})
-                )
-            except ImportError:
-                from mcp.client.sse import sse_client
-
-                read, write = await stack.enter_async_context(
-                    sse_client(cfg.url)
-                )
-
-            session = await stack.enter_async_context(_new_session(read, write, cfg.name))
+            http_client = await stack.enter_async_context(
+                create_mcp_http_client(headers=cfg.env or None)
+            )
+            read, write = await stack.enter_async_context(
+                streamable_http_client(cfg.url, http_client=http_client)
+            )
+            session = await stack.enter_async_context(ClientSession(read, write))
             await session.initialize()
             result = await session.list_tools()
             return session, result.tools

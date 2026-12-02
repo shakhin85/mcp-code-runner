@@ -72,6 +72,6 @@ def test_unknown_level_rejected():
 
 def test_tool_schema_exposes_level_and_server():
     tools = asyncio.run(mcp.list_tools())
-    props = next(t for t in tools if t.name == "search_tools").inputSchema["properties"]
+    props = next(t for t in tools if t.name == "search_tools").input_schema["properties"]
     assert props["level"]["enum"] == ["tools", "servers"]
     assert "server" in props
