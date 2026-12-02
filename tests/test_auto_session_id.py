@@ -29,10 +29,7 @@ def test_same_client_same_id_different_clients_differ(header):
 
 
 def test_client_without_identity_never_shares_a_workspace():
-    ctx = _Ctx()
-    assert server_mod._effective_session_id(ctx, None) != server_mod._effective_session_id(
-        ctx, None
-    )
+    assert server_mod._effective_session_id(_Ctx(), None) is None
 
 
 def test_explicit_session_id_wins():
@@ -82,5 +79,5 @@ def test_explicit_auto_prefix_refused():
 
 
 def test_auto_id_is_full_uuid_and_fits_validator():
-    sid = server_mod._effective_session_id(_Ctx(), None)
+    sid = server_mod._effective_session_id(_Ctx(x_client_process="1"), None)
     assert len(sid) == len("auto-") + 32 <= 64

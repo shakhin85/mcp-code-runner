@@ -28,6 +28,10 @@ def total(numbers: list[int]) -> dict[str, int]:
     return {"total": sum(numbers)}
 
 @mcp.tool()
+def wide() -> str:
+    return "x" * 3_000_000
+
+@mcp.tool()
 def secret(ctx: Context) -> str:
     return ctx.request_context.request.headers["x-secret"]
 
@@ -79,6 +83,8 @@ def test_http_downstream_error_headers_and_restart(downstream_script):
             assert "row 7 is locked" in failed["error"]
             typed = await executor.execute("(await down.total(numbers=[1, 2]))['total']")
             assert typed["output"].splitlines()[0] == "3", typed
+            wide = await executor.execute("len((await down.wide())['result'])", raw_cap=0)
+            assert wide["output"].splitlines()[0] == "3000000", wide
             assert "s3" in (await executor.execute("await down.secret()"))["output"]
 
             _stop(server)
@@ -153,3 +159,21 @@ def test_closed_response_stops_the_run(code_runner_port):
     time.sleep(2.5)
     read = _execute(code_runner_port, "open('late.txt').read()", X_Client_Process="1")
     assert "FileNotFoundError" in read
+
+
+def test_foreign_host_is_refused_on_any_bind_address(tmp_path):
+    port = free_port()
+    server = start_code_runner(
+        tmp_path,
+        CODE_RUNNER_TRANSPORT="streamable-http",
+        FASTMCP_HOST="0.0.0.0",
+        FASTMCP_PORT=str(port),
+    )
+    try:
+        wait_listening(port)
+        with pytest.raises(json.JSONDecodeError):
+            post(port, "tools/list", {}, Host="attacker.example")
+        assert post(port, "tools/list", {})["result"]["tools"]
+    finally:
+        server.kill()
+        server.communicate()
