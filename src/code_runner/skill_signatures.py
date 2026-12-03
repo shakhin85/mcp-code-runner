@@ -6,7 +6,8 @@ from code_runner.skills import SkillLoader
 HEADER = """# Signatures of `skills.*`
 
 The server builds this file from the code of the skills on every read.
-Call a function exactly as shown, with `await` where it stands.
+Write `await` where it stands. Omit a parameter with an uppercase default:
+that constant exists only inside the skill.
 """
 
 

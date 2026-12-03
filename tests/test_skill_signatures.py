@@ -36,6 +36,19 @@ def test_prefix_selects_skills(tmp_path):
     assert "md_table" not in text
 
 
+def test_unreadable_skill_does_not_hide_the_others(tmp_path):
+    _skill(tmp_path, "binary_script", "")
+    (tmp_path / "binary_script" / "script.py").write_bytes(b"\xff")
+    _skill(tmp_path, "binary_description", "def f():\n    pass\n")
+    (tmp_path / "binary_description" / "SKILL.md").write_bytes(b"\xff")
+    _skill(tmp_path, "md_table", "def table(x):\n    pass\n")
+
+    text = render_signatures(tmp_path)
+
+    assert "skills.md_table.table(x)" in text
+    assert "binary_" not in text
+
+
 def test_broken_skill_does_not_hide_the_others(tmp_path):
     _skill(tmp_path, "broken", "def (:\n")
     _skill(tmp_path, "md_table", "def table(x):\n    pass\n")

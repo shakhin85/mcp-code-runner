@@ -7,6 +7,23 @@ import pytest
 from .live_server import envelope, free_port, post, start_code_runner, wait_listening
 
 NAMES = ["code-runner", "memory"]
+SIGNATURES = {
+    "code-runner": ["skills.md_table.table(rows)", "await skills.memory_get.by_id(memory_id)"],
+    "memory": ["await skills.memory_get.by_id(memory_id)"],
+}
+
+
+@pytest.fixture(autouse=True)
+def sandbox_skills(tmp_path):
+    sources = {
+        "md_table": "def table(rows):\n    return rows\n",
+        "memory_get": "async def by_id(memory_id):\n    return memory_id\n",
+    }
+    for name, source in sources.items():
+        folder = tmp_path / ".claude" / "code-runner-skills" / name
+        folder.mkdir(parents=True)
+        (folder / "script.py").write_text(source, encoding="utf-8")
+        (folder / "SKILL.md").write_text(f"---\nname: {name}\n---\n", encoding="utf-8")
 
 
 def _uri(name):
@@ -70,6 +87,8 @@ def test_serves_usage_skills(transport, request):
         signatures = skill["resources"][1]
         assert signatures["uri"] == f"skill://{name}/signatures.md"
         read = send("resources/read", {"uri": signatures["uri"]}, 5)["result"]["contents"][0]
+        calls = [line for line in read["text"].splitlines() if "skills." in line and "(" in line]
+        assert calls == SIGNATURES[name]
         listed = read["text"].encode()
         assert signatures["size"] == len(listed)
         assert signatures["digest"] == f"sha256:{hashlib.sha256(listed).hexdigest()}"
