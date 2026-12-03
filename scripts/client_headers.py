@@ -29,7 +29,7 @@ if __name__ == "__main__":
     print(
         json.dumps(
             {
-                "X-Project-Dir": quote(os.getcwd()),
+                "X-Project-Dir": quote(os.readlink(f"/proc/{client}/cwd")),
                 "X-Client-Process": f"{client}-{quote(started)}",
             }
         )
