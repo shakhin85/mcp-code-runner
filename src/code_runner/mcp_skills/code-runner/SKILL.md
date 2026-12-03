@@ -47,4 +47,4 @@ A tool with a name like add, create, update, delete is denied and raises `Permis
 
 ## Pitfall: servers with an exclusive lock
 
-code-runner starts its own copy of each server. For `bp-1c` and `zup-1c` the new copy kills the one the session uses, and the session sees "MCP server disconnected". Call them only directly, one query at a time.
+code-runner starts its own copy of each server. A 1C server with a code index (`--dump` or `--cache-dir` in its `.mcp.json` args) allows one copy, so code-runner does not start it: `NameError` on `zup_1c` or `bp_1c`. Call such a server only directly, one query at a time. `bp-1c` without these args works in `execute_code`.

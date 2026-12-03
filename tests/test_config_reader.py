@@ -1,7 +1,9 @@
 import json
 from pathlib import Path
 
-from code_runner.config_reader import load_server_configs
+import pytest
+
+from code_runner.config_reader import load_project_server_configs, load_server_configs
 
 
 def _write_config(tmp_path: Path, servers: dict) -> Path:
@@ -105,6 +107,33 @@ def test_skip_servers_parameter(tmp_path, monkeypatch):
     result = load_server_configs(skip_servers={"skip-me"})
     assert "keep" in result
     assert "skip-me" not in result
+
+
+@pytest.mark.parametrize(
+    "index_args",
+    [
+        ["--dump", "/dump", "--cache-dir", "/cache"],
+        ["--cache-dir=/cache"],
+        ["-cache-dir", "/cache"],
+        ["--dump", "/dump"],
+    ],
+)
+def test_project_server_with_exclusive_index_is_not_started(tmp_path, index_args):
+    (tmp_path / ".mcp.json").write_text(json.dumps({"mcpServers": {
+        "bp-1c": {"command": "run.sh", "args": ["--base", "https://1c/hs", *index_args]},
+        "mssql": {"command": "mssql"},
+    }}))
+
+    assert set(load_project_server_configs(tmp_path)) == {"mssql"}
+
+
+def test_project_server_without_index_is_started(tmp_path):
+    args = ["--base", "https://1c/hs", "--user", "reader", "-skills"]
+    (tmp_path / ".mcp.json").write_text(json.dumps({"mcpServers": {
+        "bp-1c": {"command": "run.sh", "args": args},
+    }}))
+
+    assert load_project_server_configs(tmp_path)["bp-1c"].args == args
 
 
 def test_global_config_prefers_dot_config_json(tmp_path, monkeypatch):

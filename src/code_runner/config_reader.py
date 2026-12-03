@@ -20,6 +20,7 @@ from typing import Literal
 logger = logging.getLogger(__name__)
 
 HEADERS_HELPER_TIMEOUT = 10  # seconds
+EXCLUSIVE_INDEX_FLAGS = frozenset({"cache-dir", "dump"})
 
 
 @dataclass
@@ -125,6 +126,11 @@ def _helper_headers(name: str, command: str) -> dict[str, str]:
     return headers
 
 
+def _holds_exclusive_index(args: list[str]) -> bool:
+    flags = {arg.split("=", 1)[0].lstrip("-") for arg in args if arg.startswith("-")}
+    return not EXCLUSIVE_INDEX_FLAGS.isdisjoint(flags)
+
+
 def _parse_servers(
     data: dict,
     skip: set[str],
@@ -156,6 +162,8 @@ def _parse_servers(
                     **(_helper_headers(name, helper) if helper else {}),
                 },
             )
+        elif _holds_exclusive_index(cfg.get("args", [])):
+            logger.info(f"Server '{name}' holds an exclusive index, call it directly")
         else:
             servers[name] = ServerConfig(
                 name=name,
