@@ -61,11 +61,18 @@ def test_serves_usage_skills(transport, request):
         body = _markdown(name).encode()
         digest = f"sha256:{hashlib.sha256(body).hexdigest()}"
         assert skill["uri"] == _uri(name)
-        assert skill["resources"] == [{"uri": _uri(name), "digest": digest, "size": len(body)}]
+        assert skill["resources"][0] == {"uri": _uri(name), "digest": digest, "size": len(body)}
         assert send("skills/get", {"uri": _uri(name)}, 3)["result"]["skill"] == skill
         read = send("resources/read", {"uri": _uri(name)}, 4)["result"]["contents"][0]
         assert read["uri"] == _uri(name)
         assert read["text"] == _markdown(name)
+
+        signatures = skill["resources"][1]
+        assert signatures["uri"] == f"skill://{name}/signatures.md"
+        read = send("resources/read", {"uri": signatures["uri"]}, 5)["result"]["contents"][0]
+        listed = read["text"].encode()
+        assert signatures["size"] == len(listed)
+        assert signatures["digest"] == f"sha256:{hashlib.sha256(listed).hexdigest()}"
 
     assert "error" in send("skills/get", {"uri": "skill://other/SKILL.md"}, 5)
     tools = send("tools/list", {}, 6)["result"]["tools"]
