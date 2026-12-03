@@ -32,6 +32,7 @@ MCP server that exposes a single Python `execute_code` tool. User code runs at m
 - `restore.py` — injected `restore(id, ...)`: lines or grep of a truncated block's full output (`out_<id>.txt`), built on the sandbox `open()`.
 - `repeat_pattern.py` — AST-форма успешного блока с tool-вызовами (литералы → плейсхолдер); 3-й повтор в сессии дописывает к выводу один `HINT: паттерн повторился 3x … save_skill` с черновиком `async def run(p0, …)` — менявшиеся литералы стали параметрами. Блоки с `skills.*` не считаются.
 - `skills.py` — discovers `~/.claude/code-runner-skills/<name>/`, exposes `skills.<name>.<fn>` proxy.
+- `skill_signatures.py` — собирает `signatures.md` из `script.py` при каждом чтении; `usage_skills.py` отдаёт его вторым файлом MCP-skills `code-runner` и `memory`.
 
 ## Deployment
 

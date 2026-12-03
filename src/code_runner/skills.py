@@ -15,6 +15,7 @@ import builtins as _builtins
 import contextvars
 import functools
 import inspect
+import logging
 import re
 import tempfile
 import time
@@ -23,6 +24,8 @@ from pathlib import Path
 from typing import Any
 
 from code_runner.skill_status import record_outcome
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -145,8 +148,12 @@ class SkillLoader:
             skill_md = child / "SKILL.md"
             if not script.is_file() or not skill_md.is_file():
                 continue
-            source = script.read_text(encoding="utf-8")
-            md_text = skill_md.read_text(encoding="utf-8")
+            try:
+                source = script.read_text(encoding="utf-8")
+                md_text = skill_md.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as error:
+                logger.warning(f"skill {child.name!r} is unreadable, skipped: {error}")
+                continue
             description = _parse_description(md_text)
             out[child.name] = SkillSpec(
                 name=child.name,

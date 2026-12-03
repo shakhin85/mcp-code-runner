@@ -5,7 +5,7 @@ description: "Long-term agent memory (mcpms) through code-runner: skills.memory_
 
 # memory
 
-The memory holds reasons: root causes, decisions, patterns, preferences. All functions run inside `execute_code` of code-runner, and all of them need `await`.
+The memory holds reasons: root causes, decisions, patterns, preferences. All functions run inside `execute_code` of code-runner, and all of them need `await`, except `memory_compact.compress`. All parameters: `skill://memory/signatures.md`, read it with ReadMcpResourceTool.
 
 ## Search
 

@@ -20,7 +20,7 @@ The call pays off only if the raw data stays in the sandbox and `print` returns 
 1. **`await` every call that reaches an MCP server or the memory.** This includes `skills.memory_*`, `skills.pbi.*` except `pbi.reset`, `skills.bp_cash_balance.*`, `skills.llm_batch.run` and `.models`. The symptom of a miss: `'coroutine' object has no attribute 'get'`.
    Without `await`: `md_table`, `csv_export`, `sum_column`, `snapshot_diff`, `schema_dump`, `jev`, `llm_batch.summary`.
 2. **Do not write `import`.** These modules are ready by name: `re json asyncio datetime decimal math collections time itertools functools statistics random string textwrap dataclasses uuid hashlib base64 heapq bisect`. Another module is needed → do that step in the shell.
-3. **Do not guess a `skills.*` signature.** Ask `skills.sandbox_introspect.probe("skills.md_table.table")`. Ignore its `async` flag: it shows False for functions that need `await`. A `TypeError` carries a HINT with the real parameters.
+3. **Do not guess a `skills.*` signature.** Read `skill://code-runner/signatures.md` with ReadMcpResourceTool before the first `skills.*` call: the server builds it from the code, `await` included. A `TypeError` carries a HINT with the real parameters.
 
 Also closed: `getattr hasattr setattr vars globals locals dir help eval exec` and dunder attributes except `__name__`. See the type of a value with `str(type(x))`.
 

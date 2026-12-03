@@ -136,9 +136,7 @@ async def lifespan(server: MCPServer):
         await pool.shutdown()
 
 
-mcp = MCPServer(
-    "code-runner", lifespan=lifespan, extensions=[UsageSkills(("code-runner", "memory"))]
-)
+mcp = MCPServer("code-runner", lifespan=lifespan, extensions=[UsageSkills(SKILLS_DIR)])
 
 
 def _tool_with_readable_errors(tool):
