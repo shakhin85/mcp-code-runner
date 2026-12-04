@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from code_runner.config_reader import load_project_server_configs, load_server_configs
+from code_runner.server_approvals import approve_servers, declared_servers
 
 
 def _write_config(tmp_path: Path, servers: dict) -> Path:
@@ -64,6 +65,7 @@ def test_mcp_json_project_config_loaded(tmp_path, monkeypatch):
             "project-db": {"command": "echo", "args": ["db"]},
         }
     }), encoding="utf-8")
+    approve_servers(project_dir, declared_servers(project_dir))
 
     monkeypatch.setattr(
         "code_runner.config_reader._detect_project_dir", lambda: project_dir
@@ -88,6 +90,7 @@ def test_global_server_wins_over_project(tmp_path, monkeypatch):
             "shared": {"command": "echo", "args": ["project"]},
         }
     }), encoding="utf-8")
+    approve_servers(project_dir, declared_servers(project_dir))
 
     monkeypatch.setattr(
         "code_runner.config_reader._detect_project_dir", lambda: project_dir
@@ -123,6 +126,7 @@ def test_project_server_with_exclusive_index_is_not_started(tmp_path, index_args
         "bp-1c": {"command": "run.sh", "args": ["--base", "https://1c/hs", *index_args]},
         "mssql": {"command": "mssql"},
     }}))
+    approve_servers(tmp_path, declared_servers(tmp_path))
 
     assert set(load_project_server_configs(tmp_path)) == {"mssql"}
 
@@ -132,6 +136,7 @@ def test_project_server_without_index_is_started(tmp_path):
     (tmp_path / ".mcp.json").write_text(json.dumps({"mcpServers": {
         "bp-1c": {"command": "run.sh", "args": args},
     }}))
+    approve_servers(tmp_path, declared_servers(tmp_path))
 
     assert load_project_server_configs(tmp_path)["bp-1c"].args == args
 

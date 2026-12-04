@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from .server_approvals import split_by_approval
+
 logger = logging.getLogger(__name__)
 
 HEADERS_HELPER_TIMEOUT = 10  # seconds
@@ -81,15 +83,6 @@ def _detect_project_dir() -> Path:
     fallback = Path.cwd()
     logger.debug(f"Project dir fallback to cwd: {fallback}")
     return fallback
-
-
-def _get_project_config_paths() -> list[Path]:
-    """Return paths to project-level MCP config files."""
-    project_dir = _detect_project_dir()
-    return [
-        project_dir / ".claude" / "settings.json",
-        project_dir / ".mcp.json",
-    ]
 
 
 def _expand_env(env: dict) -> dict[str, str]:
@@ -197,19 +190,9 @@ def load_server_configs(skip_servers: set[str] | None = None) -> dict[str, Serve
     if os.environ.get("CODE_RUNNER_NO_PROJECT_CONFIG"):
         return servers
 
-    for config_path in _get_project_config_paths():
-        if config_path.exists():
-            with open(config_path, encoding="utf-8") as f:
-                project_data = json.load(f)
-            before = set(servers)
-            _parse_servers(project_data, skip, servers)
-            added = set(servers) - before
-            if added:
-                logger.info(
-                    f"Added project-level servers from {config_path.name}: {sorted(added)}"
-                )
-
-    return servers
+    return servers | load_project_server_configs(
+        _detect_project_dir(), skip_servers=skip, exclude=set(servers)
+    )
 
 
 def load_project_server_configs(
@@ -217,20 +200,17 @@ def load_project_server_configs(
     skip_servers: set[str] | None = None,
     exclude: set[str] | None = None,
 ) -> dict[str, ServerConfig]:
-    """Servers from ONE project's configs only (.claude/settings.json + .mcp.json).
+    """Approved servers from ONE project's configs only (.claude/settings.json + .mcp.json).
 
     exclude: names already served by the global pool — a project-level
     duplicate of a global server is ignored, global wins.
     """
     skip = (skip_servers or set()) | (exclude or set())
     servers: dict[str, ServerConfig] = {}
-    for config_path in (
-        project_dir / ".claude" / "settings.json",
-        project_dir / ".mcp.json",
-    ):
-        if config_path.exists():
-            with open(config_path, encoding="utf-8") as f:
-                _parse_servers(json.load(f), skip, servers)
+    approved, unapproved = split_by_approval(project_dir)
+    if ignored := sorted(set(unapproved) - skip):
+        logger.info(f"Servers of {project_dir} not approved by the user: {ignored}")
+    _parse_servers({"mcpServers": approved}, skip, servers)
     return servers
 
 

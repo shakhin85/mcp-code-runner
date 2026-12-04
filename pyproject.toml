@@ -12,6 +12,7 @@ dependencies = [
 
 [project.scripts]
 code-runner = "code_runner.server:main"
+code-runner-approve = "code_runner.server_approvals:main"
 
 [build-system]
 requires = ["hatchling"]

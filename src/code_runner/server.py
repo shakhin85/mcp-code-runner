@@ -16,6 +16,7 @@ import logging
 import math
 import os
 import re
+import shlex
 import sys
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -31,7 +32,7 @@ from mcp.types import Tool
 
 from .client_identity import announced_project_dir, client_key, handshake_session
 from .client_pool import MCPClientPool
-from .config_reader import load_server_configs, server_name_to_py
+from .config_reader import _detect_project_dir, load_server_configs, server_name_to_py
 from .executor import CodeExecutor
 from .metrics import (
     SERVERS_WINDOW_DAYS,
@@ -44,6 +45,7 @@ from .metrics import (
 from .prelude import ALIASES as PRELUDE_ALIASES
 from .project_pools import STARTUP_TIMEOUT, ProjectPoolRegistry, _PoolHost
 from .schema_gen import generate_server_overview, generate_stubs_for_server
+from .server_approvals import split_by_approval
 from .skills import (
     SkillLoader,
     SkillsNamespace,
@@ -71,6 +73,7 @@ SKIP_SERVERS: set[str] = {"code-runner", "serena"} | {
 ROOTS_TIMEOUT = 5.0
 
 SKILLS_DIR = Path.home() / ".claude" / "code-runner-skills"
+REPO_DIR = Path(__file__).resolve().parents[2]
 
 
 def _build_state(pool: MCPClientPool, project_pools) -> dict[str, Any]:
@@ -241,6 +244,36 @@ async def _project_pool(ctx: Context, code: str | None = None) -> "MCPClientPool
     except Exception as e:
         logger.warning(f"Project pool unavailable for {project_dir}: {e}")
         return None
+
+
+async def _unapproved_servers_hint(ctx: Context, code: str | None = None) -> str:
+    state = ctx.request_context.lifespan_context
+    if state.get("project_pools") is not None:
+        project_dir = await _resolve_project_dir(ctx)
+    elif os.environ.get("CODE_RUNNER_NO_PROJECT_CONFIG"):
+        project_dir = None
+    else:
+        project_dir = _detect_project_dir()
+    if project_dir is None:
+        return ""
+    try:
+        _, unapproved = split_by_approval(project_dir)
+    except Exception as e:
+        logger.warning(f"Approvals unavailable for {project_dir}: {e}")
+        return ""
+    names = frozenset(unapproved) - SKIP_SERVERS - set(state["pool"].configs)
+    needed = None if code is None else _servers_needed(code, names)
+    if needed is not None:
+        names = needed
+    if not names:
+        return ""
+    shown = ", ".join(sorted(re.sub(r"[^\w-]", "?", name)[:40] for name in names))
+    return (
+        f"\n\nHINT: пользователь не одобрил серверы проекта: {shown}. "
+        "code-runner их не запускает. Список и одобрение — за пользователем: "
+        f"uv --directory {shlex.quote(str(REPO_DIR))} run code-runner-approve "
+        f"{shlex.quote(str(project_dir))}"
+    )
 
 
 def _overview_logic(
@@ -462,8 +495,9 @@ async def list_available_tools(ctx: Context) -> str:
     pool: MCPClientPool = ctx.request_context.lifespan_context["pool"]
     py_name_map, tools_by_server = await _merged_views(ctx, pool)
 
+    unapproved_hint = await _unapproved_servers_hint(ctx)
     if not py_name_map:
-        return "No MCP servers connected."
+        return "No MCP servers connected." + unapproved_hint
 
     overview = _overview_logic(tools_by_server, py_name_map)
 
@@ -477,7 +511,7 @@ async def list_available_tools(ctx: Context) -> str:
     if loader is not None:
         overview += _format_skills_section(loader.discover())
 
-    return overview
+    return overview + unapproved_hint
 
 
 @_tool_with_readable_errors
@@ -611,7 +645,7 @@ async def execute_code(
     if result["output"]:
         lines.append(result["output"].rstrip())
     if not result["success"]:
-        lines.append(f"\n[ERROR] {result['error']}")
+        lines.append(f"\n[ERROR] {result['error']}{await _unapproved_servers_hint(ctx, code)}")
 
     return "\n".join(lines) if lines else "(no output)"
 

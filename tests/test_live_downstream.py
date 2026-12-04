@@ -9,6 +9,7 @@ import pytest
 from code_runner.client_pool import MCPClientPool
 from code_runner.config_reader import ServerConfig
 from code_runner.executor import CodeExecutor
+from code_runner.server_approvals import approve_servers, declared_servers
 
 from .live_server import free_port, post, start_code_runner, wait_listening
 
@@ -129,6 +130,15 @@ def test_project_header_connects_project_servers(code_runner_port, downstream_sc
     servers = {"down": {"command": sys.executable, "args": [str(downstream_script)]}}
     (project / ".mcp.json").write_text(json.dumps({"mcpServers": servers}))
     code = "(await down.total(numbers=[2, 3]))['total']"
+    refused = _execute(code_runner_port, code, X_Project_Dir=str(project))
+    assert "NameError" in refused
+    assert f"code-runner-approve {project}" in refused
+    overview = post(
+        code_runner_port, "tools/call", {"name": "list_available_tools", "arguments": {}},
+        X_Project_Dir=str(project),
+    )["result"]["content"][0]["text"]
+    assert f"code-runner-approve {project}" in overview
+    approve_servers(project, declared_servers(project))
     assert _execute(code_runner_port, code, X_Project_Dir=str(project)).startswith("5")
     assert "NameError" in _execute(code_runner_port, code)
 
